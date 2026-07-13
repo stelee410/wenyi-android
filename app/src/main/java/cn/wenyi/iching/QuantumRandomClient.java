@@ -21,7 +21,7 @@ final class QuantumRandomClient {
         try {
             connection=(HttpsURLConnection)new URL(ENDPOINT).openConnection();
             connection.setRequestMethod("GET"); connection.setConnectTimeout(6000); connection.setReadTimeout(6000);
-            connection.setRequestProperty("Accept","application/json"); connection.setRequestProperty("User-Agent","WenYi-Android/0.2");
+            connection.setRequestProperty("Accept","application/json"); connection.setRequestProperty("User-Agent","WenXin-Android/0.3");
             if(connection.getResponseCode()!=200) throw new IllegalStateException("HTTP "+connection.getResponseCode());
             StringBuilder body=new StringBuilder();
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(connection.getInputStream()))) {

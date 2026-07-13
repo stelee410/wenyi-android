@@ -1,5 +1,8 @@
 package cn.wenyi.iching;
 
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -28,6 +31,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.text.InputType;
 import android.widget.Button;
 import android.widget.EditText;
@@ -56,6 +60,7 @@ public class MainActivity extends android.app.Activity {
     private Typeface FONT_DISPLAY;
     private final Handler handler = new Handler();
     private final ExecutorService ioExecutor=Executors.newFixedThreadPool(2);
+    private AnimatorSet agentMascotAnimator;
     private ReadingStore store;
     private AgentLlmConfig agentConfig;
     private ClassicTextRepository classicTexts;
@@ -97,8 +102,8 @@ public class MainActivity extends android.app.Activity {
     }
 
     private void showIntroduction() {
-        new AlertDialog.Builder(this).setTitle("欢迎使用问易")
-                .setMessage("问易以可复算的六爻排盘为基础，帮助你梳理问题与行动。\n\n卦象与解读仅供文化研究和自我反思，不替代医疗、法律、投资等专业意见。位置权限不是起卦的必要条件，本版本默认不上传精确位置。")
+        new AlertDialog.Builder(this).setTitle("欢迎使用问心")
+                .setMessage("问心以可复算的六爻排盘为基础，帮助你梳理问题与行动。\n\n卦象与解读仅供文化研究和自我反思，不替代医疗、法律、投资等专业意见。位置权限不是起卦的必要条件，本版本默认不上传精确位置。")
                 .setPositiveButton("我已了解",(d,w)->{getPreferences(MODE_PRIVATE).edit().putBoolean("introduced",true).apply();ensureLocation();})
                 .setCancelable(false).show();
     }
@@ -179,11 +184,11 @@ public class MainActivity extends android.app.Activity {
 
     private void showHome() {
         screen="home";
-        LinearLayout page=page("问易",false);
+        LinearLayout page=page("问心",false);
         LinearLayout welcome=new LinearLayout(this); welcome.setOrientation(LinearLayout.HORIZONTAL); welcome.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout bubble=vertical(); bubble.setGravity(Gravity.CENTER); TextView hello=tv("你好呀，我在这里\n陪你一起问易解惑～",14,INK); hello.setTypeface(FONT_LIGHT); hello.setGravity(Gravity.CENTER); hello.setLineSpacing(dp(4),1); bubble.addView(hello,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout bubble=vertical(); bubble.setGravity(Gravity.CENTER); TextView hello=tv("你好呀，我在这里\n陪你一起问心解惑～",14,INK); hello.setTypeface(FONT_LIGHT); hello.setGravity(Gravity.CENTER); hello.setLineSpacing(dp(4),1); bubble.addView(hello,new LinearLayout.LayoutParams(-1,-2));
         cardStyle(bubble,16,Color.rgb(255,252,249),LINE); welcome.addView(bubble,new LinearLayout.LayoutParams(0,dp(80),1));
-        ImageView mascot=new ImageView(this); mascot.setImageResource(cn.wenyi.iching.R.drawable.mascot); mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE); mascot.setContentDescription("问易神算子灵兽"); welcome.addView(mascot,new LinearLayout.LayoutParams(dp(144),dp(128)));
+        ImageView mascot=new ImageView(this); mascot.setImageResource(cn.wenyi.iching.R.drawable.mascot); mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE); mascot.setContentDescription("问心神算子灵兽"); welcome.addView(mascot,new LinearLayout.LayoutParams(dp(144),dp(128)));
         page.addView(welcome);
 
         questionInput=new EditText(this); questionInput.setHint("请写下你想问的事"); questionInput.setTextSize(16); questionInput.setTypeface(FONT_LIGHT); questionInput.setGravity(Gravity.TOP); questionInput.setPadding(dp(18),dp(18),dp(18),dp(18));
@@ -340,8 +345,19 @@ public class MainActivity extends android.app.Activity {
 
     private void showAgentLoading(DivinationEngine.Reading reading,String status) {
         screen="agent_loading"; LinearLayout page=page("解卦",true); Space top=new Space(this);page.addView(top,new LinearLayout.LayoutParams(1,dp(70)));
-        ImageView mascot=new ImageView(this);mascot.setImageResource(R.drawable.mascot);mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);page.addView(mascot,new LinearLayout.LayoutParams(-1,dp(250)));
-        TextView title=center(status,18,INK);title.setTypeface(FONT_MEDIUM);page.addView(title,lp(-1,dp(54),14));page.addView(center("AgentLLM · "+AgentLlmConfig.MODEL,13,MUTED),lp(-1,dp(40),2));setPage(page,-1);
+        FrameLayout stage=new FrameLayout(this);FrameLayout mascotBody=new FrameLayout(this);
+        ImageView mascot=new ImageView(this);mascot.setImageResource(R.drawable.mascot);mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);mascot.setContentDescription("问心灵兽正在解卦");mascotBody.addView(mascot,new FrameLayout.LayoutParams(-1,-1));
+        MascotEyeGlintView eyeGlints=new MascotEyeGlintView(this);mascotBody.addView(eyeGlints,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout.LayoutParams mascotParams=new FrameLayout.LayoutParams(dp(250),dp(250),Gravity.CENTER);stage.addView(mascotBody,mascotParams);page.addView(stage,new LinearLayout.LayoutParams(-1,dp(260)));
+        TextView title=center(status,18,INK);title.setTypeface(FONT_MEDIUM);page.addView(title,lp(-1,dp(54),14));page.addView(center("AgentLLM · "+AgentLlmConfig.MODEL,13,MUTED),lp(-1,dp(40),2));setPage(page,-1);startAgentMascotAnimation(mascotBody,eyeGlints);
+    }
+
+    private void startAgentMascotAnimation(View body,View eyes) {
+        ObjectAnimator floatY=ObjectAnimator.ofFloat(body,"translationY",dp(-3),dp(4));floatY.setDuration(2100);floatY.setRepeatCount(ValueAnimator.INFINITE);floatY.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator sway=ObjectAnimator.ofFloat(body,"rotation",-1.25f,1.25f);sway.setDuration(2600);sway.setRepeatCount(ValueAnimator.INFINITE);sway.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator look=ObjectAnimator.ofFloat(eyes,"translationX",dp(-2.5f),dp(2.5f));look.setDuration(1250);look.setStartDelay(220);look.setRepeatCount(ValueAnimator.INFINITE);look.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator shimmer=ObjectAnimator.ofFloat(eyes,"alpha",0.58f,1f);shimmer.setDuration(900);shimmer.setRepeatCount(ValueAnimator.INFINITE);shimmer.setRepeatMode(ValueAnimator.REVERSE);
+        agentMascotAnimator=new AnimatorSet();agentMascotAnimator.setInterpolator(new AccelerateDecelerateInterpolator());agentMascotAnimator.playTogether(floatY,sway,look,shimmer);agentMascotAnimator.start();
     }
 
     private void showAgentError(DivinationEngine.Reading reading,String message) {
@@ -412,13 +428,13 @@ public class MainActivity extends android.app.Activity {
 
     private void showProfile() {
         screen="profile";
-        LinearLayout page=page("我的",false); ImageView mascot=new ImageView(this); mascot.setImageResource(R.drawable.mascot); mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE); mascot.setContentDescription("问易神算子灵兽"); page.addView(mascot,new LinearLayout.LayoutParams(-1,dp(220)));
+        LinearLayout page=page("我的",false); ImageView mascot=new ImageView(this); mascot.setImageResource(R.drawable.mascot); mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE); mascot.setContentDescription("问心神算子灵兽"); page.addView(mascot,new LinearLayout.LayoutParams(-1,dp(220)));
         LinearLayout account=card(); account.addView(sectionTitle("本地模式")); account.addView(body("排盘与历史可离线使用\nAgentLLM："+(agentConfig.isConfigured()?"已配置 c-iching":"未配置 API Key"))); page.addView(account);
         LinearLayout agentSetting=setting("AgentLLM 配置",agentConfig.isConfigured()?"API Key 已加密保存 · c-iching":"未配置 · 点击输入 API Key");agentSetting.setOnClickListener(v->showApiKeyDialog(()->showProfile()));page.addView(agentSetting);
         page.addView(setting("默认解卦方式",professionalMode?"专业排盘 · 自动推荐用神":"快速解卦 · 不排纳甲盘"));page.addView(setting("默认起卦方式",fingerEntropyMode?"用户指绘熵 · 跳过自动随机源":"QRandom 量子真随机 · StrongBox 硬件备用")); page.addView(setting("时间与地点","真太阳时 · "+locationName)); page.addView(setting("隐私与数据","问题与记录仅存本机")); page.addView(setting("规则与版本",DivinationEngine.RULE_VERSION+" · 经典 "+ClassicTextRepository.VERSION));
         Button clear=secondary("清除全部本地记录"); clear.setTextColor(Color.rgb(160,70,62)); clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("清除记录？").setMessage("此操作无法撤销。你的问卦问题与排盘将从本机删除。")
                 .setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{store.clear();Toast.makeText(this,"本地记录已清除",Toast.LENGTH_SHORT).show();}).show()); page.addView(clear,lp(-1,dp(52),14));
-        TextView disclaimer=center("问易用于文化研究与自我反思\n不构成医疗、法律或投资建议",12,MUTED); page.addView(disclaimer,lp(-1,dp(64),12)); setPage(page,2);
+        TextView disclaimer=center("问心用于文化研究与自我反思\n不构成医疗、法律或投资建议",12,MUTED); page.addView(disclaimer,lp(-1,dp(64),12)); setPage(page,2);
     }
 
     private LinearLayout page(String title,boolean back) {
@@ -429,6 +445,7 @@ public class MainActivity extends android.app.Activity {
     }
 
     private void setPage(LinearLayout page,int activeNav) {
+        if(agentMascotAnimator!=null){agentMascotAnimator.cancel();agentMascotAnimator=null;}
         LinearLayout root=vertical(); root.setBackgroundColor(IVORY); ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); scroll.addView(page); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         if(activeNav>=0) {
             LinearLayout nav=new LinearLayout(this); nav.setGravity(Gravity.CENTER); nav.setPadding(dp(12),dp(4),dp(12),dp(6)); nav.setBackgroundColor(Color.argb(245,255,255,255));
@@ -480,7 +497,7 @@ public class MainActivity extends android.app.Activity {
     private View dividerView() { View v=new View(this); v.setBackgroundColor(LINE); return v; }
     private int dp(float value) { return (int)(value*getResources().getDisplayMetrics().density+0.5f); }
     private void hideKeyboard() { ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(questionInput.getWindowToken(),0); }
-    private void copyReading(DivinationEngine.Reading r) { String text=r.question+"\n"+r.original.name+" → "+r.changed.name+"\n"+DivinationEngine.movingText(r)+"\n"+DivinationEngine.coreJudgment(r); ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("问易解卦",text)); Toast.makeText(this,"已复制摘要",Toast.LENGTH_SHORT).show(); }
+    private void copyReading(DivinationEngine.Reading r) { String text=r.question+"\n"+r.original.name+" → "+r.changed.name+"\n"+DivinationEngine.movingText(r)+"\n"+DivinationEngine.coreJudgment(r); ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("问心解卦",text)); Toast.makeText(this,"已复制摘要",Toast.LENGTH_SHORT).show(); }
     private void copyInterpretation(AgentLlmClient.Interpretation interpretation){((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("AgentLLM 解卦",interpretation.raw));Toast.makeText(this,"已复制真实解读",Toast.LENGTH_SHORT).show();}
 
     @Override public void onBackPressed() { showHome(); }
@@ -493,5 +510,5 @@ public class MainActivity extends android.app.Activity {
         if(currentInterpretation!=null)try{out.putString("interpretation",currentInterpretation.toJson().toString());}catch(Exception ignored){}
     }
 
-    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); try{locationManager.removeUpdates(locationListener);}catch(Exception ignored){} ioExecutor.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { if(agentMascotAnimator!=null)agentMascotAnimator.cancel();handler.removeCallbacksAndMessages(null); try{locationManager.removeUpdates(locationListener);}catch(Exception ignored){} ioExecutor.shutdownNow(); super.onDestroy(); }
 }
