@@ -1,0 +1,76 @@
+package cn.wenyi.iching;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+final class AgentLlmClient {
+    static final class Interpretation {
+        final String core,overview,moving,trend,timeBasis,advice,risk,raw;
+        Interpretation(String core,String overview,String moving,String trend,String timeBasis,String advice,String risk,String raw){this.core=core;this.overview=overview;this.moving=moving;this.trend=trend;this.timeBasis=timeBasis;this.advice=advice;this.risk=risk;this.raw=raw;}
+        JSONObject toJson() throws Exception{return new JSONObject().put("core",core).put("overview",overview).put("moving",moving).put("trend",trend).put("timeBasis",timeBasis).put("advice",advice).put("risk",risk).put("raw",raw);}
+        static Interpretation fromJson(String text)throws Exception{JSONObject o=new JSONObject(text);return new Interpretation(o.optString("core"),o.optString("overview"),o.optString("moving"),o.optString("trend"),o.optString("timeBasis"),o.optString("advice"),o.optString("risk"),o.optString("raw"));}
+    }
+
+    static Interpretation interpret(String apiKey,DivinationEngine.Reading reading,ClassicTextRepository.ClassicText classic)throws Exception {
+        JSONArray messages=new JSONArray();
+        messages.put(new JSONObject().put("role","system").put("content","你是问易的专业六爻解卦 Agent。客户端已按京房八宫纳甲规则提供完整结构化排盘。所有爻值、纳甲、六亲、六神、世应、干支、旬空、月破日冲、旺衰评分和用神候选均是不可改写的排盘事实。不得重新起卦，不得另算日期，不得虚构客户端未提供的神煞。必须明确区分排盘事实与解释，不作必然预言；每个专业判断应引用对应字段。只输出一个合法 JSON 对象，不要 Markdown。字段必须为 core_judgment、hexagram_overview、moving_line_analysis、change_trend、time_strength_basis、action_advice、risk_notice。"));
+        messages.put(new JSONObject().put("role","user").put("content",readingContext(reading,classic)+"\n请严格依据这些结构化事实完成本次解卦。"));
+        String raw=chat(apiKey,messages,0.25);
+        try {
+            JSONObject object=new JSONObject(stripFence(raw));
+            return new Interpretation(
+                    AgentResponseFormatter.text(object.opt("core_judgment")),
+                    AgentResponseFormatter.text(object.opt("hexagram_overview")),
+                    AgentResponseFormatter.text(object.opt("moving_line_analysis")),
+                    AgentResponseFormatter.text(object.opt("change_trend")),
+                    AgentResponseFormatter.text(object.opt("time_strength_basis")),
+                    AgentResponseFormatter.text(object.opt("action_advice")),
+                    AgentResponseFormatter.text(object.opt("risk_notice")), raw);
+        } catch(Exception ignored){return new Interpretation("AgentLLM 解读",AgentResponseFormatter.text(raw),"","","","", "",raw);}
+    }
+
+    static String followup(String apiKey,DivinationEngine.Reading reading,ClassicTextRepository.ClassicText classic,Interpretation interpretation,String question)throws Exception {
+        JSONArray messages=new JSONArray();
+        messages.put(new JSONObject().put("role","system").put("content","你是问易的专业六爻解卦 Agent。追问必须绑定当前结构化排盘，不得重新起卦、改写规则字段或虚构神煞；引用事实时说明对应爻位，回答务实、清晰、简洁。"));
+        messages.put(new JSONObject().put("role","user").put("content",readingContext(reading,classic)+"\n此前解读：\n"+interpretation.raw));
+        messages.put(new JSONObject().put("role","assistant").put("content","我会严格围绕这次排盘回答后续问题。"));
+        messages.put(new JSONObject().put("role","user").put("content",question));
+        return chat(apiKey,messages,0.45);
+    }
+
+    private static String readingContext(DivinationEngine.Reading r,ClassicTextRepository.ClassicText classic){
+        JSONArray lines=new JSONArray(); for(int i=0;i<6;i++)lines.put(r.lines[i]);
+        StringBuilder movingTexts=new StringBuilder();if(classic!=null)for(int i=0;i<6;i++)if(DivinationEngine.moving(r.lines[i]))movingTexts.append(classic.lineTexts[i]).append(" ").append(classic.smallImages[i]).append("\n");
+        JSONObject plateJson=r.plate==null?new JSONObject():r.plate.toJson();JSONObject calendar=plateJson.optJSONObject("calendar");if(calendar!=null)calendar.remove("longitude");
+        return "用户问题："+r.question+"\n起卦时间："+DivinationEngine.timeText(r.createdAt)+"\n地点摘要："+r.locationLabel+"\n随机来源："+r.source+"\n用户确认用神："+r.selectedUseGod+
+                "\n六爻原始值（初爻到上爻）："+lines+"\n本卦：第"+r.original.number+"卦 "+r.original.name+"（"+r.original.code+"）"+
+                "\n变卦：第"+r.changed.number+"卦 "+r.changed.name+"（"+r.changed.code+"）\n动爻："+DivinationEngine.movingText(r)+"\n规则版本："+r.ruleVersion+
+                "\n经典卦辞："+(classic==null?r.original.judgment:classic.judgment)+"\n经典大象："+(classic==null?"":classic.greatImage)+"\n动爻经文：\n"+movingTexts+
+                "\n结构化专业排盘 JSON（已移除精确经度）：\n"+plateJson.toString();
+    }
+
+    private static String chat(String apiKey,JSONArray messages,double temperature)throws Exception {
+        HttpURLConnection connection=(HttpURLConnection)new URL(AgentLlmConfig.BASE_URL+"/chat/completions").openConnection();
+        try {
+            connection.setRequestMethod("POST"); connection.setConnectTimeout(15000); connection.setReadTimeout(90000); connection.setDoOutput(true);
+            connection.setRequestProperty("Authorization","Bearer "+apiKey); connection.setRequestProperty("Content-Type","application/json"); connection.setRequestProperty("Accept","application/json");
+            JSONObject request=new JSONObject().put("model",AgentLlmConfig.MODEL).put("messages",messages).put("temperature",temperature).put("max_tokens",4096).put("stream",false);
+            try(OutputStream output=connection.getOutputStream()){output.write(request.toString().getBytes(StandardCharsets.UTF_8));}
+            int status=connection.getResponseCode(); String body=read(status>=200&&status<300?connection.getInputStream():connection.getErrorStream());
+            if(status<200||status>=300){if(status==401)throw new IllegalStateException("API Key 无效或已过期");if(status==403)throw new IllegalStateException("API Key 没有 c-iching 模型权限");if(status==429)throw new IllegalStateException("AgentLLM 额度不足或请求过于频繁");throw new IllegalStateException("AgentLLM 服务错误（HTTP "+status+"）");}
+            JSONObject response=new JSONObject(body); JSONArray choices=response.optJSONArray("choices");
+            if(choices==null||choices.length()==0)throw new IllegalStateException("AgentLLM 返回了空结果");
+            String content=choices.getJSONObject(0).optJSONObject("message").optString("content","").trim(); if(content.isEmpty())throw new IllegalStateException("AgentLLM 返回了空内容"); return content;
+        } finally {connection.disconnect();}
+    }
+
+    private static String read(InputStream input)throws Exception{if(input==null)return "";StringBuilder out=new StringBuilder();try(BufferedReader reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))){String line;while((line=reader.readLine())!=null)out.append(line);}return out.toString();}
+    private static String stripFence(String text){String clean=text.trim();if(clean.startsWith("```")){int line=clean.indexOf('\n');if(line>=0)clean=clean.substring(line+1);if(clean.endsWith("```"))clean=clean.substring(0,clean.length()-3);}return clean.trim();}
+}

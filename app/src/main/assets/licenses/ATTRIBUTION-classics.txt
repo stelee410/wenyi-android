@@ -1,0 +1,12 @@
+《周易》经典文本数据
+
+Source corpus: Wikisource《周易》
+https://zh.wikisource.org/zh-hans/周易
+
+Structured dataset adapted from:
+nonebot-plugin-yijing, Copyright (c) 2026 YG W, MIT License
+https://github.com/newcovid/nonebot-plugin-yijing
+
+The classical source text is public domain. Wikisource page text and the
+structured adaptation are attributed under CC BY-SA 4.0 where applicable.
+No AI-generated text is included in the classic corpus.
