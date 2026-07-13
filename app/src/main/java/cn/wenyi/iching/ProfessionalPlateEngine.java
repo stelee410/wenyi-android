@@ -93,13 +93,15 @@ final class ProfessionalPlateEngine {
 
     private static UseGod selectUseGod(String question,PalaceInfo palace,Line[] lines) {
         String q=question==null?"":question.toLowerCase(Locale.CHINA);String primary,secondary,basis;
-        if(has(q,"感情","恋爱","婚姻","对象","复合","男友","女友","丈夫","妻子")){primary="世应关系";secondary="妻财、官鬼";basis="婚恋问题且未提供问卦者性别，双列配偶星，不擅自指定单一用神";}
-        else if(has(q,"钱","财","收入","投资","生意","订单","买卖","利润","薪资")){primary="妻财";secondary="子孙";basis="求财以妻财为用，子孙为财源候选";}
-        else if(has(q,"工作","事业","升职","职位","官司","诉讼","录用","求职","老板")){primary="官鬼";secondary="父母";basis="事业功名以官鬼为主，合同文书取父母为辅";}
-        else if(has(q,"健康","身体","病","手术","康复","药")){primary="世爻";secondary="官鬼、子孙";basis="健康先看世爻，官鬼候病，子孙候制鬼与药效";}
-        else if(has(q,"考试","学习","合同","证件","房子","房产","车","父亲","母亲","父母","文书")){primary="父母";secondary="世爻";basis="文书、学业、房宅与长辈类问题取父母为用";}
-        else if(has(q,"孩子","子女","怀孕","宠物","娱乐","作品")){primary="子孙";secondary="世爻";basis="子女、宠物及作品类问题取子孙为用";}
-        else if(has(q,"朋友","同事","兄弟","姐妹","竞争","合伙","合作")){primary="兄弟";secondary="世应关系";basis="同辈、竞争与合伙类问题取兄弟为候选";}
+        if(has(q,"感情","恋爱","婚姻","结婚","对象","桃花","复合","男友","女友","丈夫","妻子","伴侣")){primary="世应关系";secondary="妻财、官鬼";basis="问题命中婚恋关系；先看世应互动，因未采集问卦者性别而并列配偶星，避免擅定单一妻财或官鬼";}
+        else if(has(q,"丢失","遗失","找不到","失物","钱包","手机丢","物品")){primary="妻财";secondary="世应关系";basis="问题命中失物与个人财物；以妻财为物，辅看世应远近与归属";}
+        else if(has(q,"钱","财运","收入","投资","股票","基金","生意","订单","买卖","利润","薪资","工资","奖金","回款","债务","借款")){primary="妻财";secondary="子孙";basis="问题命中求财、交易或资金；以妻财为用，子孙作为财源与生财条件";}
+        else if(has(q,"工作","事业","前途","升职","晋升","职位","岗位","任职","录用","求职","跳槽","转岗","offer","考公","编制","领导","老板","官司","诉讼")){primary="官鬼";secondary="父母";basis="问题命中事业、职位、功名或诉讼；以官鬼为主，父母辅看合同、手续、组织与证据";}
+        else if(has(q,"健康","身体","生病","疾病","不舒服","手术","康复","治疗","药效","症状")){primary="世爻";secondary="官鬼、子孙";basis="问题命中健康；先看世爻状态，官鬼候病因压力，子孙候制鬼、恢复与药效";}
+        else if(has(q,"考试","学习","学业","成绩","证书","合同","协议","证件","签证","房子","房产","买房","租房","车子","父亲","母亲","父母","长辈","文书","材料")){primary="父母";secondary="世爻、官鬼";basis="问题命中学业文书、房宅车辆或长辈；以父母为用，辅看自身承载与功名结果";}
+        else if(has(q,"孩子","子女","怀孕","备孕","生产","宠物","猫","狗","娱乐","作品","创作","产品")){primary="子孙";secondary="世爻";basis="问题命中子女、宠物、作品或成果；以子孙为用，辅看世爻与其关系";}
+        else if(has(q,"朋友","同事","兄弟","姐妹","竞争","竞标","合伙","合作","团队","同行")){primary="兄弟";secondary="世应关系";basis="问题命中同辈、竞争、团队或合伙；以兄弟为候选，辅看世应关系";}
+        else if(has(q,"对方","客户","某人","方位","方向","去哪里","出行","旅行","能不能去","是否适合去")){primary="应爻";secondary="世爻";basis="问题命中外部对象、地点或去向；以应爻为事与对方，辅看世爻自身条件";}
         else {primary="世爻";secondary="应爻";basis="问意未命中专类规则，先以世为己、应为事与对方";}
         return new UseGod(primary,secondary,basis,matching(primary,secondary,palace,lines));
     }

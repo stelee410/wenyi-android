@@ -42,6 +42,12 @@ public class ProfessionalPlateEngineTest {
         assertEquals("妻财",wealth.plate.useGod.primary);assertTrue(wealth.plate.useGod.matchingLines.contains("妻财"));
         DivinationEngine.Reading health=DivinationEngine.create("最近身体不舒服如何康复","综合",lines("111111"),"test");
         assertEquals("世爻",health.plate.useGod.primary);assertTrue(health.plate.useGod.secondary.contains("官鬼"));
+        DivinationEngine.Reading career=DivinationEngine.create("在公司还有前途吗，是否应该跳槽","综合",lines("111111"),"test");
+        assertEquals("官鬼",career.plate.useGod.primary);assertEquals(career.plate.useGod.primary,career.selectedUseGod);
+        DivinationEngine.Reading lost=DivinationEngine.create("找不到的钱包还能找回来吗","综合",lines("111111"),"test");
+        assertEquals("妻财",lost.plate.useGod.primary);
+        DivinationEngine.Reading direction=DivinationEngine.create("这个办公室适合坐在哪个方位","综合",lines("111111"),"test");
+        assertEquals("应爻",direction.plate.useGod.primary);
     }
 
     private static DivinationEngine.Reading reading(String code){return DivinationEngine.create("测试","综合",lines(code),"test");}

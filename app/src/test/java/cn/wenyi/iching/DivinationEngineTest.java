@@ -43,4 +43,24 @@ public class DivinationEngineTest {
         assertArrayEquals(new int[]{6,7,8,9,7,8},reading.lines);
         assertEquals("量子测试",reading.source);
     }
+
+    @Test public void quickModeDoesNotBuildProfessionalPlateAndSurvivesHistoryRoundTrip() throws Exception {
+        DivinationEngine.Reading reading=DivinationEngine.create("今年是否适合换工作","综合",new int[]{7,8,7,8,7,8},"test",DivinationEngine.MODE_QUICK);
+        assertFalse(reading.isProfessional());
+        assertNull(reading.plate);
+        assertEquals("",reading.selectedUseGod);
+        assertEquals(DivinationEngine.QUICK_RULE_VERSION,reading.ruleVersion);
+        DivinationEngine.Reading restored=DivinationEngine.Reading.fromJson(reading.toJson());
+        assertFalse(restored.isProfessional());
+        assertNull(restored.plate);
+    }
+
+    @Test public void historyWithoutModeRemainsProfessionalForBackwardCompatibility() throws Exception {
+        DivinationEngine.Reading reading=DivinationEngine.create("旧记录","综合",new int[]{7,8,7,8,7,8},"test");
+        org.json.JSONObject legacy=reading.toJson();
+        legacy.remove("interpretationMode");
+        DivinationEngine.Reading restored=DivinationEngine.Reading.fromJson(legacy);
+        assertTrue(restored.isProfessional());
+        assertNotNull(restored.plate);
+    }
 }

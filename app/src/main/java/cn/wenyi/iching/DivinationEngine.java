@@ -17,6 +17,9 @@ import java.util.TimeZone;
 /** Deterministic rule layer. Line arrays are always bottom (index 0) to top (index 5). */
 public final class DivinationEngine {
     public static final String RULE_VERSION = ProfessionalPlateEngine.VERSION+"+"+CalendarContext.VERSION;
+    public static final String QUICK_RULE_VERSION = "quick-hexagram-1.0";
+    public static final String MODE_QUICK = "quick";
+    public static final String MODE_PROFESSIONAL = "professional";
     private static final Map<String, Hexagram> HEXAGRAMS = new LinkedHashMap<>();
     private static final String[] POSITIONS = {"初爻", "二爻", "三爻", "四爻", "五爻", "上爻"};
 
@@ -59,31 +62,54 @@ public final class DivinationEngine {
     private static void add(int number, String code, String name, String judgment) { HEXAGRAMS.put(code, new Hexagram(number, code, name, judgment)); }
 
     public static Reading createFromRandomBytes(String question,String category,int[] bytes,String source) {
+        return createFromRandomBytes(question,category,bytes,source,MODE_PROFESSIONAL);
+    }
+
+    public static Reading createFromRandomBytes(String question,String category,int[] bytes,String source,String interpretationMode) {
         if(bytes==null||bytes.length<18) throw new IllegalArgumentException("需要至少 18 个随机字节");
         int[] lines=new int[6];
         for(int line=0;line<6;line++) {
             int sum=0; for(int coin=0;coin<3;coin++) sum+=(bytes[line*3+coin]&1)==0?2:3;
             lines[line]=sum;
         }
-        return create(question,category,lines,source);
+        return create(question,category,lines,source,interpretationMode);
     }
 
     public static Reading create(String question, String category, int[] lines, String source) {
+        return create(question,category,lines,source,MODE_PROFESSIONAL);
+    }
+
+    public static Reading create(String question, String category, int[] lines, String source,String interpretationMode) {
         if (lines == null || lines.length != 6) throw new IllegalArgumentException("需要六个爻值");
         for (int line : lines) if (line < 6 || line > 9) throw new IllegalArgumentException("爻值只能是 6、7、8、9");
         Reading reading = new Reading();
         reading.id = UUID.randomUUID().toString(); reading.question = question; reading.category = category;
         reading.lines = lines.clone(); reading.createdAt = System.currentTimeMillis(); reading.source = source;
         reading.original = fromLines(lines, false); reading.changed = fromLines(lines, true);
-        reading.ruleVersion = RULE_VERSION;reading.longitude=Double.NaN;reading.timezoneId=TimeZone.getDefault().getID();reading.locationLabel="未记录位置";
-        reading.plate=ProfessionalPlateEngine.calculate(reading,reading.longitude,reading.timezoneId);reading.selectedUseGod=reading.plate.useGod.primary;
+        reading.interpretationMode=normalizeMode(interpretationMode);reading.longitude=Double.NaN;reading.timezoneId=TimeZone.getDefault().getID();reading.locationLabel="未记录位置";
+        applyMode(reading);
         return reading;
     }
 
     public static Reading enrich(Reading reading,double longitude,String timezoneId,String locationLabel) {
         reading.longitude=longitude;reading.timezoneId=timezoneId==null||timezoneId.isEmpty()?TimeZone.getDefault().getID():timezoneId;reading.locationLabel=locationLabel==null?"":locationLabel;
-        reading.ruleVersion=RULE_VERSION;reading.plate=ProfessionalPlateEngine.calculate(reading,longitude,reading.timezoneId);if(reading.selectedUseGod==null||reading.selectedUseGod.isEmpty())reading.selectedUseGod=reading.plate.useGod.primary;return reading;
+        applyMode(reading);return reading;
     }
+
+    private static void applyMode(Reading reading) {
+        reading.interpretationMode=normalizeMode(reading.interpretationMode);
+        if(reading.isProfessional()) {
+            reading.ruleVersion=RULE_VERSION;
+            reading.plate=ProfessionalPlateEngine.calculate(reading,reading.longitude,reading.timezoneId);
+            if(reading.selectedUseGod==null||reading.selectedUseGod.isEmpty())reading.selectedUseGod=reading.plate.useGod.primary;
+        } else {
+            reading.ruleVersion=QUICK_RULE_VERSION;
+            reading.plate=null;
+            reading.selectedUseGod="";
+        }
+    }
+
+    private static String normalizeMode(String mode) { return MODE_QUICK.equals(mode)?MODE_QUICK:MODE_PROFESSIONAL; }
 
     private static Hexagram fromLines(int[] lines, boolean changed) {
         StringBuilder code = new StringBuilder();
@@ -133,20 +159,23 @@ public final class DivinationEngine {
     }
 
     public static final class Reading {
-        public String id, question, category, source, ruleVersion,timezoneId,locationLabel,selectedUseGod;
+        public String id, question, category, source, ruleVersion,timezoneId,locationLabel,selectedUseGod,interpretationMode;
         public double longitude;public int[] lines; public long createdAt; public Hexagram original, changed;public ProfessionalPlateEngine.Plate plate;
 
         public JSONObject toJson() throws JSONException {
             JSONObject object = new JSONObject(); JSONArray values = new JSONArray(); for (int value : lines) values.put(value);
             return object.put("id",id).put("question",question).put("category",category).put("source",source)
                     .put("ruleVersion",ruleVersion).put("createdAt",createdAt).put("lines",values).put("timezoneId",timezoneId).put("locationLabel",locationLabel)
-                    .put("longitude",Double.isFinite(longitude)?longitude:JSONObject.NULL).put("selectedUseGod",selectedUseGod).put("plateSnapshot",plate==null?JSONObject.NULL:plate.toJson());
+                    .put("longitude",Double.isFinite(longitude)?longitude:JSONObject.NULL).put("interpretationMode",interpretationMode).put("selectedUseGod",selectedUseGod).put("plateSnapshot",plate==null?JSONObject.NULL:plate.toJson());
         }
+
+        public boolean isProfessional() { return MODE_PROFESSIONAL.equals(interpretationMode); }
 
         public static Reading fromJson(JSONObject object) throws JSONException {
             JSONArray array = object.getJSONArray("lines"); int[] lines = new int[6]; for(int i=0;i<6;i++) lines[i]=array.getInt(i);
-            Reading r = create(object.getString("question"), object.optString("category","其他"), lines, object.optString("source","本机安全随机数"));
-            r.id=object.getString("id"); r.createdAt=object.getLong("createdAt");r.timezoneId=object.optString("timezoneId",TimeZone.getDefault().getID());r.locationLabel=object.optString("locationLabel","历史记录未保存位置");r.longitude=object.isNull("longitude")?Double.NaN:object.optDouble("longitude",Double.NaN);r.ruleVersion=object.optString("ruleVersion",RULE_VERSION);r.plate=ProfessionalPlateEngine.calculate(r,r.longitude,r.timezoneId);r.selectedUseGod=object.optString("selectedUseGod",r.plate.useGod.primary);return r;
+            String mode=object.optString("interpretationMode",MODE_PROFESSIONAL);
+            Reading r = create(object.getString("question"), object.optString("category","其他"), lines, object.optString("source","本机安全随机数"),mode);
+            r.id=object.getString("id"); r.createdAt=object.getLong("createdAt");r.timezoneId=object.optString("timezoneId",TimeZone.getDefault().getID());r.locationLabel=object.optString("locationLabel","历史记录未保存位置");r.longitude=object.isNull("longitude")?Double.NaN:object.optDouble("longitude",Double.NaN);r.interpretationMode=normalizeMode(mode);r.selectedUseGod=object.optString("selectedUseGod","");applyMode(r);return r;
         }
     }
 }
