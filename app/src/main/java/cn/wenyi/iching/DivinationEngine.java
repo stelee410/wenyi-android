@@ -16,7 +16,7 @@ import java.util.TimeZone;
 
 /** Deterministic rule layer. Line arrays are always bottom (index 0) to top (index 5). */
 public final class DivinationEngine {
-    public static final String RULE_VERSION = ProfessionalPlateEngine.VERSION+"+"+CalendarContext.VERSION;
+    public static final String RULE_VERSION = ProfessionalPlateEngine.VERSION+"+"+CalendarContext.VERSION+"+"+QuestionIntent.VERSION;
     public static final String QUICK_RULE_VERSION = "quick-hexagram-1.0";
     public static final String MODE_QUICK = "quick";
     public static final String MODE_PROFESSIONAL = "professional";
@@ -100,13 +100,23 @@ public final class DivinationEngine {
         reading.interpretationMode=normalizeMode(reading.interpretationMode);
         if(reading.isProfessional()) {
             reading.ruleVersion=RULE_VERSION;
-            reading.plate=ProfessionalPlateEngine.calculate(reading,reading.longitude,reading.timezoneId);
+            if(reading.questionIntent==null)reading.questionIntent=QuestionIntent.analyzeLocal(reading.question);
+            reading.plate=ProfessionalPlateEngine.calculate(reading,reading.longitude,reading.timezoneId,reading.questionIntent);
             if(reading.selectedUseGod==null||reading.selectedUseGod.isEmpty())reading.selectedUseGod=reading.plate.useGod.primary;
+            if(!reading.useGodManuallySelected)reading.useGodConfirmed=!reading.plate.useGod.needsConfirmation;
         } else {
             reading.ruleVersion=QUICK_RULE_VERSION;
-            reading.plate=null;
+            reading.plate=null;reading.questionIntent=null;
             reading.selectedUseGod="";
         }
+    }
+
+    public static Reading applyQuestionIntent(Reading reading,QuestionIntent intent) {
+        if(reading==null||!reading.isProfessional()||intent==null)return reading;
+        reading.questionIntent=intent;reading.plate=ProfessionalPlateEngine.calculate(reading,reading.longitude,reading.timezoneId,intent);
+        if(!reading.useGodManuallySelected)reading.selectedUseGod=reading.plate.useGod.primary;
+        reading.useGodConfirmed=reading.useGodManuallySelected||!reading.plate.useGod.needsConfirmation;
+        return reading;
     }
 
     private static String normalizeMode(String mode) { return MODE_QUICK.equals(mode)?MODE_QUICK:MODE_PROFESSIONAL; }
@@ -160,13 +170,16 @@ public final class DivinationEngine {
 
     public static final class Reading {
         public String id, question, category, source, ruleVersion,timezoneId,locationLabel,selectedUseGod,interpretationMode;
-        public double longitude;public int[] lines; public long createdAt; public Hexagram original, changed;public ProfessionalPlateEngine.Plate plate;
+        public double longitude;public int[] lines; public long createdAt; public Hexagram original, changed;public ProfessionalPlateEngine.Plate plate;public QuestionIntent questionIntent;
+        public boolean useGodConfirmed,useGodManuallySelected,intentAssistAttempted;
 
         public JSONObject toJson() throws JSONException {
             JSONObject object = new JSONObject(); JSONArray values = new JSONArray(); for (int value : lines) values.put(value);
             return object.put("id",id).put("question",question).put("category",category).put("source",source)
                     .put("ruleVersion",ruleVersion).put("createdAt",createdAt).put("lines",values).put("timezoneId",timezoneId).put("locationLabel",locationLabel)
-                    .put("longitude",Double.isFinite(longitude)?longitude:JSONObject.NULL).put("interpretationMode",interpretationMode).put("selectedUseGod",selectedUseGod).put("plateSnapshot",plate==null?JSONObject.NULL:plate.toJson());
+                    .put("longitude",Double.isFinite(longitude)?longitude:JSONObject.NULL).put("interpretationMode",interpretationMode).put("selectedUseGod",selectedUseGod)
+                    .put("questionIntent",questionIntent==null?JSONObject.NULL:questionIntent.toJson()).put("useGodConfirmed",useGodConfirmed).put("useGodManuallySelected",useGodManuallySelected).put("intentAssistAttempted",intentAssistAttempted)
+                    .put("plateSnapshot",plate==null?JSONObject.NULL:plate.toJson());
         }
 
         public boolean isProfessional() { return MODE_PROFESSIONAL.equals(interpretationMode); }
@@ -175,7 +188,9 @@ public final class DivinationEngine {
             JSONArray array = object.getJSONArray("lines"); int[] lines = new int[6]; for(int i=0;i<6;i++) lines[i]=array.getInt(i);
             String mode=object.optString("interpretationMode",MODE_PROFESSIONAL);
             Reading r = create(object.getString("question"), object.optString("category","其他"), lines, object.optString("source","本机安全随机数"),mode);
-            r.id=object.getString("id"); r.createdAt=object.getLong("createdAt");r.timezoneId=object.optString("timezoneId",TimeZone.getDefault().getID());r.locationLabel=object.optString("locationLabel","历史记录未保存位置");r.longitude=object.isNull("longitude")?Double.NaN:object.optDouble("longitude",Double.NaN);r.interpretationMode=normalizeMode(mode);r.selectedUseGod=object.optString("selectedUseGod","");applyMode(r);return r;
+            boolean legacyIntent=!object.has("questionIntent")||object.isNull("questionIntent");
+            r.id=object.getString("id"); r.createdAt=object.getLong("createdAt");r.timezoneId=object.optString("timezoneId",TimeZone.getDefault().getID());r.locationLabel=object.optString("locationLabel","历史记录未保存位置");r.longitude=object.isNull("longitude")?Double.NaN:object.optDouble("longitude",Double.NaN);r.interpretationMode=normalizeMode(mode);r.selectedUseGod=legacyIntent?"":object.optString("selectedUseGod","");
+            r.questionIntent=legacyIntent?null:QuestionIntent.fromJson(object.optJSONObject("questionIntent"));r.useGodManuallySelected=!legacyIntent&&object.optBoolean("useGodManuallySelected",false);r.intentAssistAttempted=!legacyIntent&&object.optBoolean("intentAssistAttempted",false);applyMode(r);r.useGodConfirmed=!legacyIntent&&object.has("useGodConfirmed")?object.optBoolean("useGodConfirmed",r.useGodConfirmed):r.useGodConfirmed;return r;
         }
     }
 }

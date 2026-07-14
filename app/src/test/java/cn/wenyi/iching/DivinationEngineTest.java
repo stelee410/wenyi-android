@@ -63,4 +63,11 @@ public class DivinationEngineTest {
         assertTrue(restored.isProfessional());
         assertNotNull(restored.plate);
     }
+
+    @Test public void legacyKeywordUseGodIsRecomputedByStructuredIntent() throws Exception {
+        DivinationEngine.Reading reading=DivinationEngine.create("这个创业融资能成功吗","综合",new int[]{7,8,7,8,7,8},"test");
+        org.json.JSONObject legacy=reading.toJson();legacy.remove("questionIntent");legacy.remove("useGodConfirmed");legacy.remove("useGodManuallySelected");legacy.remove("intentAssistAttempted");legacy.put("selectedUseGod","世爻");
+        DivinationEngine.Reading restored=DivinationEngine.Reading.fromJson(legacy);
+        assertEquals("WEALTH",restored.questionIntent.topic);assertEquals("妻财",restored.selectedUseGod);assertTrue(restored.useGodConfirmed);
+    }
 }

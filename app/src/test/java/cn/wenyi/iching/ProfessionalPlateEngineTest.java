@@ -50,6 +50,17 @@ public class ProfessionalPlateEngineTest {
         assertEquals("应爻",direction.plate.useGod.primary);
     }
 
+    @Test public void missingVisibleUseGodIsLocatedAsPalaceHiddenSpirit() {
+        boolean found=false;
+        for(int mask=0;mask<64;mask++){
+            int[] values=new int[6];for(int i=0;i<6;i++)values[i]=(mask&(1<<i))==0?8:7;
+            DivinationEngine.Reading reading=DivinationEngine.create("这笔钱什么时候到账","综合",values,"test");
+            boolean visible=false;for(ProfessionalPlateEngine.Line line:reading.plate.lines)if("妻财".equals(line.relative))visible=true;
+            if(!visible){found=true;assertTrue(reading.plate.useGod.matchingLines.contains("伏神妻财"));assertTrue(reading.plate.useGod.matchingLines.contains("飞神"));break;}
+        }
+        assertTrue("64卦中应存在妻财不明现的卦",found);
+    }
+
     private static DivinationEngine.Reading reading(String code){return DivinationEngine.create("测试","综合",lines(code),"test");}
     private static int[] lines(String code){int[] lines=new int[6];for(int i=0;i<6;i++)lines[i]=code.charAt(i)=='1'?7:8;return lines;}
     private static long shanghaiMillis(int year,int month,int day,int hour,int minute,int second){Calendar calendar=Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));calendar.clear();calendar.set(year,month-1,day,hour,minute,second);return calendar.getTimeInMillis();}

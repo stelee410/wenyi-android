@@ -33,6 +33,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.text.InputType;
+import android.text.method.LinkMovementMethod;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -68,6 +69,7 @@ public class MainActivity extends android.app.Activity {
     private String selectedCategory="综合";
     private boolean fingerEntropyMode;
     private boolean professionalMode=true;
+    private boolean intentAssistEnabled=true;
     private DivinationEngine.Reading current;
     private AgentLlmClient.Interpretation currentInterpretation;
     private LinearLayout content;
@@ -76,6 +78,7 @@ public class MainActivity extends android.app.Activity {
     private String locationDetail="GPS 定位中";
     private double currentLongitude=Double.NaN,currentLatitude=Double.NaN;
     private TextView locationValueView,locationFootView;
+    private String currentResultTab="卦象",intentAssistInFlightId="";
     private LocationManager locationManager;
     private final LocationListener locationListener=this::applyLocation;
 
@@ -86,6 +89,7 @@ public class MainActivity extends android.app.Activity {
         initFonts(); store=new ReadingStore(this); agentConfig=new AgentLlmConfig(this);classicTexts=new ClassicTextRepository(this); locationManager=(LocationManager)getSystemService(LOCATION_SERVICE);
         fingerEntropyMode=getPreferences(MODE_PRIVATE).getBoolean("fingerEntropyMode",false);
         professionalMode=getPreferences(MODE_PRIVATE).getBoolean("professionalMode",true);
+        intentAssistEnabled=getPreferences(MODE_PRIVATE).getBoolean("intentAssistEnabled",true);
         if(state!=null) {
             selectedCategory=state.getString("category","综合");
             fingerEntropyMode=state.getBoolean("fingerEntropyMode",fingerEntropyMode);
@@ -103,7 +107,7 @@ public class MainActivity extends android.app.Activity {
 
     private void showIntroduction() {
         new AlertDialog.Builder(this).setTitle("欢迎使用问心")
-                .setMessage("问心以可复算的六爻排盘为基础，帮助你梳理问题与行动。\n\n卦象与解读仅供文化研究和自我反思，不替代医疗、法律、投资等专业意见。位置权限不是起卦的必要条件，本版本默认不上传精确位置。")
+                .setMessage("问心以可复算的六爻排盘为基础，帮助你梳理问题与行动。\n\n卦象与解读仅供文化研究和自我反思，不替代医疗、法律、投资等专业意见。位置权限不是起卦的必要条件，本版本默认不上传精确位置。\n\n专业模式问意不明确时，若已配置 AgentLLM，系统会仅发送问题文字进行结构化分类；可在“我的”中关闭。")
                 .setPositiveButton("我已了解",(d,w)->{getPreferences(MODE_PRIVATE).edit().putBoolean("introduced",true).apply();ensureLocation();})
                 .setCancelable(false).show();
     }
@@ -286,7 +290,7 @@ public class MainActivity extends android.app.Activity {
     private void showResult(DivinationEngine.Reading reading,String tab) {
         screen="result";
         if(!reading.isProfessional()&&tab.equals("排盘"))tab="卦象";
-        current=reading; LinearLayout page=page("卦象",true);
+        current=reading;currentResultTab=tab;boolean startIntentAssist=shouldStartIntentAssist(reading);if(startIntentAssist){reading.intentAssistAttempted=true;intentAssistInFlightId=reading.id;store.save(reading);} LinearLayout page=page("卦象",true);
         LinearLayout hero=card(); LinearLayout diagrams=new LinearLayout(this); diagrams.setOrientation(LinearLayout.HORIZONTAL); diagrams.setGravity(Gravity.CENTER);
         diagrams.addView(hexColumn("本卦",reading,false),new LinearLayout.LayoutParams(0,-2,1)); TextView arrow=center("→",27,MUTED); diagrams.addView(arrow,new LinearLayout.LayoutParams(dp(34),dp(180)));
         diagrams.addView(hexColumn("变卦",reading,true),new LinearLayout.LayoutParams(0,-2,1)); hero.addView(diagrams);
@@ -295,13 +299,14 @@ public class MainActivity extends android.app.Activity {
         String[] tabNames=reading.isProfessional()?new String[]{"卦象","排盘","经典"}:new String[]{"卦象","经典"};
         for(String name:tabNames) { Button b=resultTab(name,name.equals(tab)); b.setOnClickListener(v->showResult(reading,name)); tabs.addView(b); } page.addView(tabs,lp(-1,dp(58),6));
         if(tab.equals("卦象")) addOverview(page,reading); else if(tab.equals("排盘")) addPlate(page,reading); else addClassics(page,reading);
-        Button explain=primary(reading.isProfessional()?"✦  请 AgentLLM 专业解卦":"✦  请 AgentLLM 快速解卦"); explain.setOnClickListener(v->beginAgentInterpretation(reading)); page.addView(explain,lp(-1,dp(60),14));
-        setPage(page,-1);
+        Button copyPrompt=secondary("⧉  复制爻辞与解卦提示词");copyPrompt.setOnClickListener(v->copyExternalPrompt(reading));page.addView(copyPrompt,lp(-1,dp(52),14));
+        Button explain=primary(reading.isProfessional()?"✦  请 AgentLLM 专业解卦":"✦  请 AgentLLM 快速解卦"); explain.setOnClickListener(v->beginAgentInterpretation(reading)); page.addView(explain,lp(-1,dp(60),10));
+        setPage(page,-1);if(startIntentAssist)requestIntentAssist(reading);
     }
 
     private void addOverview(LinearLayout page,DivinationEngine.Reading r) {
         LinearLayout card=card(); card.addView(sectionTitle("问卦信息")); card.addView(body(r.question)); card.addView(divider()); card.addView(body("方式　"+(r.isProfessional()?"专业排盘 · 自动推荐用神":"快速解卦 · 不排纳甲盘")+"\n时间　"+DivinationEngine.timeText(r.createdAt)+"\n地点　"+r.locationLabel+"\n来源　"+r.source+"\n规则　"+r.ruleVersion)); page.addView(card);
-        if(r.isProfessional()&&r.plate!=null){ProfessionalPlateEngine.UseGod recommended=r.plate.useGod;LinearLayout use=card();use.addView(sectionTitle("系统推荐用神 · "+recommended.primary));String adopted=r.selectedUseGod.equals(recommended.primary)?"已自动采用":"当前已调整为 "+r.selectedUseGod;use.addView(body(adopted+"\n辅看　"+recommended.secondary+"\n依据　"+recommended.basis));page.addView(use);}
+        if(r.isProfessional()&&r.plate!=null)addUseGodPanel(page,r);
         LinearLayout hint=card(); hint.addView(sectionTitle("卦势提示")); hint.addView(body(DivinationEngine.coreJudgment(r))); page.addView(hint);
     }
 
@@ -318,12 +323,20 @@ public class MainActivity extends android.app.Activity {
             String changed=line.moving?"\n→ "+line.changedRelative+" "+line.changedStem+line.changedBranch+line.changedElement:"";
             TextView detail=tv(line.spirit+"　"+line.relative+" "+line.stem+line.branch+line.element+(line.marker().isEmpty()?"":"　"+line.marker())+changed+"\n"+line.strengthLevel+"〔"+line.strengthScore+"〕· "+line.strengthFactors,12,INK); detail.setGravity(Gravity.CENTER_VERTICAL); row.addView(detail,new LinearLayout.LayoutParams(0,dp(line.moving?78:66),1)); card.addView(row);
         }
-        page.addView(card);LinearLayout use=card();use.addView(sectionTitle("问题语义推荐用神"));use.addView(body("已自动采用　"+r.selectedUseGod+"\n系统推荐　"+plate.useGod.primary+"　　辅看　"+plate.useGod.secondary+"\n落爻　"+plate.useGod.matchingLines+"\n推荐依据　"+plate.useGod.basis));Button choose=secondary("调整本次用神");choose.setOnClickListener(v->showUseGodDialog(r));use.addView(choose,lp(-1,dp(46),10));page.addView(use);
+        page.addView(card);addUseGodPanel(page,r);
     }
 
-    private void showUseGodDialog(DivinationEngine.Reading reading) {
-        String[] choices={"世爻","应爻","世应关系","父母","兄弟","子孙","妻财","官鬼"};int checked=0;for(int i=0;i<choices.length;i++)if(choices[i].equals(reading.selectedUseGod))checked=i;
-        new AlertDialog.Builder(this).setTitle("选择本次用神（写入本地记录）").setSingleChoiceItems(choices,checked,null).setNegativeButton("取消",null).setPositiveButton("确定",(dialog,which)->{int position=((AlertDialog)dialog).getListView().getCheckedItemPosition();if(position>=0){reading.selectedUseGod=choices[position];store.save(reading);showResult(reading,"排盘");}}).show();
+    private void addUseGodPanel(LinearLayout page,DivinationEngine.Reading r) {
+        ProfessionalPlateEngine.UseGod useGod=r.plate.useGod;boolean assisting=r.id.equals(intentAssistInFlightId);String source=QuestionIntent.SOURCE_AGENT.equals(useGod.intentSource)?"AgentLLM 结构化分类":"本地结构化规则";
+        LinearLayout use=card();String title=assisting?"AgentLLM 正在复核问意…":r.useGodConfirmed?"系统推荐用神 · "+useGod.primary:"待确认用神 · 初步候选 "+useGod.primary;use.addView(sectionTitle(title));
+        String adopted=r.useGodManuallySelected?"用户已选择　"+r.selectedUseGod:r.useGodConfirmed?"已自动采用　"+r.selectedUseGod:"尚未确认　"+r.selectedUseGod;
+        use.addView(body("问意识别　"+(r.questionIntent==null?"未识别":r.questionIntent.summary())+"\n识别来源　"+source+"　置信度 "+Math.round(useGod.confidence*100)+"%\n语义证据　"+useGod.evidence+"\n"+adopted+"　　辅看　"+useGod.secondary+"\n分析重点　"+useGod.focus+"\n落爻　"+useGod.matchingLines+"\n推荐依据　"+useGod.basis+(!r.useGodConfirmed&&!useGod.clarification.isEmpty()?"\n需要确认　"+useGod.clarification:"")));
+        Button choose=secondary(r.useGodConfirmed?"调整本次用神":"确认或调整用神");choose.setOnClickListener(v->showUseGodDialog(r,null));use.addView(choose,lp(-1,dp(46),10));page.addView(use);
+    }
+
+    private void showUseGodDialog(DivinationEngine.Reading reading,Runnable afterConfirm) {
+        String[] choices={"世爻","应爻","父母","兄弟","子孙","妻财","官鬼"};int checked=0;for(int i=0;i<choices.length;i++)if(choices[i].equals(reading.selectedUseGod))checked=i;
+        new AlertDialog.Builder(this).setTitle(reading.useGodConfirmed?"调整本次用神":"确认本次用神后继续").setMessage(reading.plate==null?"":reading.plate.useGod.clarification).setSingleChoiceItems(choices,checked,null).setNegativeButton("取消",null).setPositiveButton("确定",(dialog,which)->{int position=((AlertDialog)dialog).getListView().getCheckedItemPosition();if(position>=0){reading.selectedUseGod=choices[position];reading.useGodConfirmed=true;reading.useGodManuallySelected=true;store.save(reading);showResult(reading,currentResultTab);if(afterConfirm!=null)afterConfirm.run();}}).show();
     }
 
     private void addClassics(LinearLayout page,DivinationEngine.Reading r) {
@@ -334,7 +347,20 @@ public class MainActivity extends android.app.Activity {
     }
 
     private void beginAgentInterpretation(DivinationEngine.Reading reading) {
+        if(reading.id.equals(intentAssistInFlightId)){Toast.makeText(this,"AgentLLM 正在识别问意，请稍候",Toast.LENGTH_SHORT).show();return;}
+        if(reading.isProfessional()&&!reading.useGodConfirmed){showUseGodDialog(reading,()->beginAgentInterpretation(reading));return;}
         if(!agentConfig.isConfigured()){showApiKeyDialog(()->requestAgentInterpretation(reading));return;} requestAgentInterpretation(reading);
+    }
+
+    private boolean shouldStartIntentAssist(DivinationEngine.Reading reading) {
+        if(!reading.isProfessional()||reading.questionIntent==null||reading.intentAssistAttempted||!intentAssistEnabled||!agentConfig.isConfigured())return false;
+        return reading.questionIntent.needsClarification||reading.questionIntent.confidence<0.82d;
+    }
+
+    private void requestIntentAssist(DivinationEngine.Reading reading) {
+        String key=agentConfig.getApiKey();QuestionIntent local=reading.questionIntent;
+        ioExecutor.execute(()->{try{QuestionIntent classified=AgentLlmClient.classifyQuestionIntent(key,reading.question,local);DivinationEngine.applyQuestionIntent(reading,classified);store.save(reading);runOnUiThread(()->{intentAssistInFlightId="";if(current!=null&&current.id.equals(reading.id)&&screen.equals("result"))showResult(reading,currentResultTab);});}
+        catch(Exception error){runOnUiThread(()->{intentAssistInFlightId="";if(current!=null&&current.id.equals(reading.id)&&screen.equals("result")){Toast.makeText(this,"AgentLLM 问意识别失败，已保留本地候选，请手动确认",Toast.LENGTH_LONG).show();showResult(reading,currentResultTab);}});}});
     }
 
     private void requestAgentInterpretation(DivinationEngine.Reading reading) {
@@ -345,7 +371,7 @@ public class MainActivity extends android.app.Activity {
 
     private void showAgentLoading(DivinationEngine.Reading reading,String status) {
         screen="agent_loading"; LinearLayout page=page("解卦",true); Space top=new Space(this);page.addView(top,new LinearLayout.LayoutParams(1,dp(70)));
-        FrameLayout stage=new FrameLayout(this);FrameLayout mascotBody=new FrameLayout(this);
+        FrameLayout stage=new FrameLayout(this);stage.setClipChildren(false);FrameLayout mascotBody=new FrameLayout(this);
         ImageView mascot=new ImageView(this);mascot.setImageResource(R.drawable.mascot);mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);mascot.setContentDescription("问心灵兽正在解卦");mascotBody.addView(mascot,new FrameLayout.LayoutParams(-1,-1));
         MascotEyeGlintView eyeGlints=new MascotEyeGlintView(this);mascotBody.addView(eyeGlints,new FrameLayout.LayoutParams(-1,-1));
         FrameLayout.LayoutParams mascotParams=new FrameLayout.LayoutParams(dp(250),dp(250),Gravity.CENTER);stage.addView(mascotBody,mascotParams);page.addView(stage,new LinearLayout.LayoutParams(-1,dp(260)));
@@ -353,11 +379,13 @@ public class MainActivity extends android.app.Activity {
     }
 
     private void startAgentMascotAnimation(View body,View eyes) {
-        ObjectAnimator floatY=ObjectAnimator.ofFloat(body,"translationY",dp(-3),dp(4));floatY.setDuration(2100);floatY.setRepeatCount(ValueAnimator.INFINITE);floatY.setRepeatMode(ValueAnimator.REVERSE);
-        ObjectAnimator sway=ObjectAnimator.ofFloat(body,"rotation",-1.25f,1.25f);sway.setDuration(2600);sway.setRepeatCount(ValueAnimator.INFINITE);sway.setRepeatMode(ValueAnimator.REVERSE);
-        ObjectAnimator look=ObjectAnimator.ofFloat(eyes,"translationX",dp(-2.5f),dp(2.5f));look.setDuration(1250);look.setStartDelay(220);look.setRepeatCount(ValueAnimator.INFINITE);look.setRepeatMode(ValueAnimator.REVERSE);
-        ObjectAnimator shimmer=ObjectAnimator.ofFloat(eyes,"alpha",0.58f,1f);shimmer.setDuration(900);shimmer.setRepeatCount(ValueAnimator.INFINITE);shimmer.setRepeatMode(ValueAnimator.REVERSE);
-        agentMascotAnimator=new AnimatorSet();agentMascotAnimator.setInterpolator(new AccelerateDecelerateInterpolator());agentMascotAnimator.playTogether(floatY,sway,look,shimmer);agentMascotAnimator.start();
+        ObjectAnimator floatY=ObjectAnimator.ofFloat(body,"translationY",dp(-8),dp(10));floatY.setDuration(1650);floatY.setRepeatCount(ValueAnimator.INFINITE);floatY.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator sway=ObjectAnimator.ofFloat(body,"rotation",-3.2f,3.2f);sway.setDuration(1900);sway.setRepeatCount(ValueAnimator.INFINITE);sway.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator breatheX=ObjectAnimator.ofFloat(body,"scaleX",0.97f,1.04f);breatheX.setDuration(1350);breatheX.setRepeatCount(ValueAnimator.INFINITE);breatheX.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator breatheY=ObjectAnimator.ofFloat(body,"scaleY",0.97f,1.04f);breatheY.setDuration(1350);breatheY.setRepeatCount(ValueAnimator.INFINITE);breatheY.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator look=ObjectAnimator.ofFloat(eyes,"translationX",dp(-5.5f),dp(5.5f));look.setDuration(950);look.setStartDelay(160);look.setRepeatCount(ValueAnimator.INFINITE);look.setRepeatMode(ValueAnimator.REVERSE);
+        ObjectAnimator shimmer=ObjectAnimator.ofFloat(eyes,"alpha",0.48f,1f);shimmer.setDuration(720);shimmer.setRepeatCount(ValueAnimator.INFINITE);shimmer.setRepeatMode(ValueAnimator.REVERSE);
+        agentMascotAnimator=new AnimatorSet();agentMascotAnimator.setInterpolator(new AccelerateDecelerateInterpolator());agentMascotAnimator.playTogether(floatY,sway,breatheX,breatheY,look,shimmer);agentMascotAnimator.start();
     }
 
     private void showAgentError(DivinationEngine.Reading reading,String message) {
@@ -379,7 +407,7 @@ public class MainActivity extends android.app.Activity {
         if(!interpretation.advice.isEmpty())page.addView(interpretCard("▽  行动建议",interpretation.advice,GOLD));
         if(!interpretation.risk.isEmpty())page.addView(interpretCard("△  风险与边界",interpretation.risk,Color.rgb(156,111,66)));
         TextView source=tv("真实解读来源：AgentLLM · "+AgentLlmConfig.MODEL+"　规则 "+r.ruleVersion,12,MUTED); source.setPadding(dp(10),dp(8),dp(10),dp(12)); page.addView(source);
-        LinearLayout actions=new LinearLayout(this); Button copy=secondary("复制解读"); copy.setOnClickListener(v->copyInterpretation(interpretation)); actions.addView(copy,new LinearLayout.LayoutParams(0,dp(48),1)); Button back=secondary(r.isProfessional()?"查看排盘":"查看卦象"); back.setOnClickListener(v->showResult(r,r.isProfessional()?"排盘":"卦象")); actions.addView(back,new LinearLayout.LayoutParams(0,dp(48),1)); page.addView(actions);
+        LinearLayout actions=new LinearLayout(this); Button copy=secondary("复制解读"); copy.setOnClickListener(v->copyInterpretation(interpretation)); LinearLayout.LayoutParams copyParams=new LinearLayout.LayoutParams(0,dp(48),1);copyParams.setMargins(0,0,dp(6),0);actions.addView(copy,copyParams); Button back=secondary(r.isProfessional()?"查看排盘":"查看卦象"); back.setOnClickListener(v->showResult(r,r.isProfessional()?"排盘":"卦象")); LinearLayout.LayoutParams backParams=new LinearLayout.LayoutParams(0,dp(48),1);backParams.setMargins(dp(6),0,0,0);actions.addView(back,backParams); page.addView(actions);
         LinearLayout messages=vertical();page.addView(messages);
         LinearLayout follow=card(); EditText ask=new EditText(this); ask.setHint("继续追问这次卦象…"); ask.setSingleLine(); ask.setTypeface(FONT_BODY); ask.setBackgroundColor(Color.TRANSPARENT); follow.setOrientation(LinearLayout.HORIZONTAL); follow.addView(ask,new LinearLayout.LayoutParams(0,dp(56),1)); Button send=primary("➤"); send.setOnClickListener(v->requestFollowup(r,interpretation,ask,send,messages)); follow.addView(send,new LinearLayout.LayoutParams(dp(62),dp(52))); page.addView(follow); setPage(page,-1);
     }
@@ -431,6 +459,7 @@ public class MainActivity extends android.app.Activity {
         LinearLayout page=page("我的",false); ImageView mascot=new ImageView(this); mascot.setImageResource(R.drawable.mascot); mascot.setScaleType(ImageView.ScaleType.CENTER_INSIDE); mascot.setContentDescription("问心神算子灵兽"); page.addView(mascot,new LinearLayout.LayoutParams(-1,dp(220)));
         LinearLayout account=card(); account.addView(sectionTitle("本地模式")); account.addView(body("排盘与历史可离线使用\nAgentLLM："+(agentConfig.isConfigured()?"已配置 c-iching":"未配置 API Key"))); page.addView(account);
         LinearLayout agentSetting=setting("AgentLLM 配置",agentConfig.isConfigured()?"API Key 已加密保存 · c-iching":"未配置 · 点击输入 API Key");agentSetting.setOnClickListener(v->showApiKeyDialog(()->showProfile()));page.addView(agentSetting);
+        LinearLayout intentSetting=setting("问意智能识别",intentAssistEnabled?"已开启 · 仅低置信度时发送问题文字":"已关闭 · 仅使用本地结构化规则");intentSetting.setOnClickListener(v->{intentAssistEnabled=!intentAssistEnabled;getPreferences(MODE_PRIVATE).edit().putBoolean("intentAssistEnabled",intentAssistEnabled).apply();Toast.makeText(this,intentAssistEnabled?"已开启 AgentLLM 问意辅助":"已关闭联网问意识别",Toast.LENGTH_SHORT).show();showProfile();});page.addView(intentSetting);
         page.addView(setting("默认解卦方式",professionalMode?"专业排盘 · 自动推荐用神":"快速解卦 · 不排纳甲盘"));page.addView(setting("默认起卦方式",fingerEntropyMode?"用户指绘熵 · 跳过自动随机源":"QRandom 量子真随机 · StrongBox 硬件备用")); page.addView(setting("时间与地点","真太阳时 · "+locationName)); page.addView(setting("隐私与数据","问题与记录仅存本机")); page.addView(setting("规则与版本",DivinationEngine.RULE_VERSION+" · 经典 "+ClassicTextRepository.VERSION));
         Button clear=secondary("清除全部本地记录"); clear.setTextColor(Color.rgb(160,70,62)); clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("清除记录？").setMessage("此操作无法撤销。你的问卦问题与排盘将从本机删除。")
                 .setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{store.clear();Toast.makeText(this,"本地记录已清除",Toast.LENGTH_SHORT).show();}).show()); page.addView(clear,lp(-1,dp(52),14));
@@ -460,7 +489,7 @@ public class MainActivity extends android.app.Activity {
     private LinearLayout hexColumn(String title,DivinationEngine.Reading r,boolean changed) {
         LinearLayout column=vertical(); TextView t=center(title,14,INK); t.setTypeface(FONT_LIGHT); column.addView(t,lp(-1,dp(34),0)); HexagramView hex=new HexagramView(this); hex.setLines(r.lines,changed); column.addView(hex,new LinearLayout.LayoutParams(-1,dp(156))); TextView name=center(changed?r.changed.name:r.original.name,17,INK); name.setTypeface(FONT_MEDIUM); column.addView(name,lp(-1,dp(40),0)); return column;
     }
-    private LinearLayout interpretCard(String title,String text,int accent) { LinearLayout card=card(); TextView h=tv(title,15,accent); h.setTypeface(FONT_MEDIUM); h.setLetterSpacing(0.025f); card.addView(h); TextView b=body(text); b.setPadding(0,dp(10),0,0); card.addView(b); return card; }
+    private LinearLayout interpretCard(String title,String text,int accent) { LinearLayout card=card(); TextView h=tv(title,15,accent); h.setTypeface(FONT_MEDIUM); h.setLetterSpacing(0.025f); card.addView(h); TextView b=body(""); b.setText(MarkdownRenderer.render(this,text,INK,accent,MUTED)); b.setMovementMethod(LinkMovementMethod.getInstance()); b.setLinksClickable(true); b.setHighlightColor(Color.TRANSPARENT); b.setPadding(0,dp(10),0,0); card.addView(b); return card; }
     private LinearLayout setting(String title,String value) { LinearLayout card=card(); card.setOrientation(LinearLayout.HORIZONTAL); LinearLayout text=vertical(); text.addView(tv(title,16,INK)); text.addView(tv(value,13,MUTED)); card.addView(text,new LinearLayout.LayoutParams(0,dp(58),1)); card.addView(center("›",25,Color.rgb(174,164,153)),new LinearLayout.LayoutParams(dp(30),dp(58))); return card; }
     private LinearLayout infoColumn(String title,String value,String foot) { LinearLayout c=vertical(); c.setPadding(dp(10),dp(8),dp(10),dp(8)); c.addView(tv(title,13,MUTED)); TextView v=tv(value,15,INK); v.setPadding(0,dp(10),0,dp(4)); c.addView(v); c.addView(tv(foot,11,MUTED)); return c; }
     private LinearLayout locationColumn() { LinearLayout c=vertical(); c.setPadding(dp(10),dp(8),dp(10),dp(8)); c.addView(tv("⌖  地点",13,MUTED)); locationValueView=tv(locationName,15,INK); locationValueView.setPadding(0,dp(10),0,dp(4)); c.addView(locationValueView); locationFootView=tv(locationDetail,11,MUTED); c.addView(locationFootView); return c; }
@@ -498,6 +527,7 @@ public class MainActivity extends android.app.Activity {
     private int dp(float value) { return (int)(value*getResources().getDisplayMetrics().density+0.5f); }
     private void hideKeyboard() { ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(questionInput.getWindowToken(),0); }
     private void copyReading(DivinationEngine.Reading r) { String text=r.question+"\n"+r.original.name+" → "+r.changed.name+"\n"+DivinationEngine.movingText(r)+"\n"+DivinationEngine.coreJudgment(r); ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("问心解卦",text)); Toast.makeText(this,"已复制摘要",Toast.LENGTH_SHORT).show(); }
+    private void copyExternalPrompt(DivinationEngine.Reading reading) { ClassicTextRepository.ClassicText original=classicTexts.get(reading.original.number);ClassicTextRepository.ClassicText changed=reading.original.code.equals(reading.changed.code)?null:classicTexts.get(reading.changed.number);String prompt=ExternalInterpretationPrompt.build(reading,original,changed);((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("问心六爻解卦提示词",prompt));Toast.makeText(this,"爻辞与解卦提示词已复制",Toast.LENGTH_SHORT).show(); }
     private void copyInterpretation(AgentLlmClient.Interpretation interpretation){((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("AgentLLM 解卦",interpretation.raw));Toast.makeText(this,"已复制真实解读",Toast.LENGTH_SHORT).show();}
 
     @Override public void onBackPressed() { showHome(); }

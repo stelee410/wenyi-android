@@ -4,12 +4,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 
 /** Deterministic Jing Fang eight-palace Na Jia / Wen Wang Gua rule engine. */
 final class ProfessionalPlateEngine {
-    static final String VERSION="jingfang-wenwanggua-1.0";
+    static final String VERSION="jingfang-wenwanggua-1.1";
     private static final String[] STAGES={"本宫","一世","二世","三世","四世","五世","游魂","归魂"};
     private static final int[] SHI_BY_STAGE={6,1,2,3,4,5,4,3};
     private static final String[] SPIRITS={"青龙","朱雀","勾陈","螣蛇","白虎","玄武"};
@@ -31,6 +30,10 @@ final class ProfessionalPlateEngine {
     private static void add(Trigram trigram){TRIGRAMS.put(trigram.code,trigram);}
 
     static Plate calculate(DivinationEngine.Reading reading,double longitude,String timezoneId) {
+        return calculate(reading,longitude,timezoneId,reading.questionIntent==null?QuestionIntent.analyzeLocal(reading.question):reading.questionIntent);
+    }
+
+    static Plate calculate(DivinationEngine.Reading reading,double longitude,String timezoneId,QuestionIntent intent) {
         CalendarContext calendar=CalendarContext.calculate(reading.createdAt,longitude,timezoneId);
         PalaceInfo palace=palaceFor(reading.original.code);Trigram lower=TRIGRAMS.get(reading.original.code.substring(0,3)),upper=TRIGRAMS.get(reading.original.code.substring(3,6));Line[] lines=new Line[6];
         int spiritStart=spiritStart(calendar.dayStem);
@@ -42,7 +45,7 @@ final class ProfessionalPlateEngine {
                     original.stem,original.branch,original.element,relative,SPIRITS[(spiritStart+i)%6],i+1==palace.shiLine,i+1==palace.yingLine,
                     changed.stem,changed.branch,changed.element,changedRelative,strength.phase,strength.level,strength.score,strength.factors);
         }
-        UseGod useGod=selectUseGod(reading.question,palace,lines);
+        UseGod useGod=selectUseGod(intent,palace,lines);
         return new Plate(calendar,palace.name,palace.trigram,palace.element,palace.stage,lower.name,lower.element,upper.name,upper.element,palace.shiLine,palace.yingLine,lines,useGod);
     }
 
@@ -60,9 +63,10 @@ final class ProfessionalPlateEngine {
     }
 
     static final class UseGod {
-        final String primary,secondary,basis,matchingLines;
-        UseGod(String primary,String secondary,String basis,String matchingLines){this.primary=primary;this.secondary=secondary;this.basis=basis;this.matchingLines=matchingLines;}
-        JSONObject toJson(){JSONObject o=new JSONObject();try{return o.put("primary",primary).put("secondary",secondary).put("basis",basis).put("matching_lines",matchingLines).put("notice","关键词规则给出候选，用神最终取舍需结合具体问意");}catch(Exception ignored){return o;}}
+        final String primary,secondary,focus,basis,matchingLines,evidence,intentSource,clarification;
+        final double confidence;final boolean needsConfirmation;
+        UseGod(String primary,String secondary,String focus,String basis,String matchingLines,double confidence,String evidence,String intentSource,boolean needsConfirmation,String clarification){this.primary=primary;this.secondary=secondary;this.focus=focus;this.basis=basis;this.matchingLines=matchingLines;this.confidence=confidence;this.evidence=evidence;this.intentSource=intentSource;this.needsConfirmation=needsConfirmation;this.clarification=clarification;}
+        JSONObject toJson(){JSONObject o=new JSONObject();try{return o.put("primary",primary).put("secondary",secondary).put("analysis_focus",focus).put("basis",basis).put("matching_lines",matchingLines).put("confidence",confidence).put("evidence",evidence).put("intent_source",intentSource).put("needs_confirmation",needsConfirmation).put("clarification",clarification).put("notice","LLM仅做封闭问意分类，最终用神由客户端确定性规则映射；歧义结果需用户确认");}catch(Exception ignored){return o;}}
     }
 
     private static PalaceInfo palaceFor(String code) {
@@ -91,24 +95,38 @@ final class ProfessionalPlateEngine {
         String level=score>=6?"旺":score>=3?"相":score>=1?"平":score>=-1?"衰":"弱";return new Strength(phase,level,score,factors.toString());
     }
 
-    private static UseGod selectUseGod(String question,PalaceInfo palace,Line[] lines) {
-        String q=question==null?"":question.toLowerCase(Locale.CHINA);String primary,secondary,basis;
-        if(has(q,"感情","恋爱","婚姻","结婚","对象","桃花","复合","男友","女友","丈夫","妻子","伴侣")){primary="世应关系";secondary="妻财、官鬼";basis="问题命中婚恋关系；先看世应互动，因未采集问卦者性别而并列配偶星，避免擅定单一妻财或官鬼";}
-        else if(has(q,"丢失","遗失","找不到","失物","钱包","手机丢","物品")){primary="妻财";secondary="世应关系";basis="问题命中失物与个人财物；以妻财为物，辅看世应远近与归属";}
-        else if(has(q,"钱","财运","收入","投资","股票","基金","生意","订单","买卖","利润","薪资","工资","奖金","回款","债务","借款")){primary="妻财";secondary="子孙";basis="问题命中求财、交易或资金；以妻财为用，子孙作为财源与生财条件";}
-        else if(has(q,"工作","事业","前途","升职","晋升","职位","岗位","任职","录用","求职","跳槽","转岗","offer","考公","编制","领导","老板","官司","诉讼")){primary="官鬼";secondary="父母";basis="问题命中事业、职位、功名或诉讼；以官鬼为主，父母辅看合同、手续、组织与证据";}
-        else if(has(q,"健康","身体","生病","疾病","不舒服","手术","康复","治疗","药效","症状")){primary="世爻";secondary="官鬼、子孙";basis="问题命中健康；先看世爻状态，官鬼候病因压力，子孙候制鬼、恢复与药效";}
-        else if(has(q,"考试","学习","学业","成绩","证书","合同","协议","证件","签证","房子","房产","买房","租房","车子","父亲","母亲","父母","长辈","文书","材料")){primary="父母";secondary="世爻、官鬼";basis="问题命中学业文书、房宅车辆或长辈；以父母为用，辅看自身承载与功名结果";}
-        else if(has(q,"孩子","子女","怀孕","备孕","生产","宠物","猫","狗","娱乐","作品","创作","产品")){primary="子孙";secondary="世爻";basis="问题命中子女、宠物、作品或成果；以子孙为用，辅看世爻与其关系";}
-        else if(has(q,"朋友","同事","兄弟","姐妹","竞争","竞标","合伙","合作","团队","同行")){primary="兄弟";secondary="世应关系";basis="问题命中同辈、竞争、团队或合伙；以兄弟为候选，辅看世应关系";}
-        else if(has(q,"对方","客户","某人","方位","方向","去哪里","出行","旅行","能不能去","是否适合去")){primary="应爻";secondary="世爻";basis="问题命中外部对象、地点或去向；以应爻为事与对方，辅看世爻自身条件";}
-        else {primary="世爻";secondary="应爻";basis="问意未命中专类规则，先以世为己、应为事与对方";}
-        return new UseGod(primary,secondary,basis,matching(primary,secondary,palace,lines));
+    private static UseGod selectUseGod(QuestionIntent intent,PalaceInfo palace,Line[] lines) {
+        String primary,secondary,focus,basis;String topic=intent.topic;
+        if("SELF_STATE".equals(topic)){primary="世爻";secondary="应爻";focus="自身状态与世应关系";basis="问意被识别为自身情绪或状态调整，以世爻为自身，涉及具体他人时辅看应爻";}
+        else if("RELATIONSHIP".equals(topic)){
+            focus="世应关系";
+            if("SELF".equals(intent.focus)){primary="世爻";secondary="应爻";basis="问题核心是自身在关系中的状态，以世爻为主、应爻为对方";}
+            else if("OTHER_PERSON".equals(intent.focus)){primary="应爻";secondary="世爻";basis="问题核心是对方的态度或行动，以应爻为主、世爻为问卦者";}
+            else {primary="应爻";secondary="世爻、妻财、官鬼";basis="问题核心是关系走向，先看世应互动；未采集关系角色，妻财与官鬼仅列为传统配偶星候选，不擅定单一配偶星";}
+        }
+        else if("LOST_ITEM".equals(topic)){primary="妻财";secondary="世爻、应爻";focus="失物与归属";basis="问意被识别为寻找个人物品，以妻财为物，辅看世应远近与归属";}
+        else if("WEALTH".equals(topic)){primary="妻财";secondary="FINANCING".equals(intent.goal)?"应爻、父母":"子孙";focus="资金取得与财源";basis="问意被识别为求财或融资，以妻财为资金；融资另辅看资金提供方之应爻与合同手续之父母爻";}
+        else if("CAREER".equals(topic)){primary="官鬼";secondary="父母、世爻";focus="职位组织与自身承载";basis="问意被识别为工作、职位或去留，以官鬼为事业职位，父母辅看组织合同，世爻辅看自身";}
+        else if("LEGAL".equals(topic)){primary="官鬼";secondary="父母、世应关系";focus="诉讼压力与证据文书";basis="问意被识别为诉讼纠纷，以官鬼为官非压力，父母辅看文书证据，世应辅看双方";}
+        else if("HEALTH".equals(topic)){primary="世爻";secondary="官鬼、子孙";focus="自身状态、病因与恢复";basis="问意被识别为健康，以世爻为自身，官鬼候病因压力，子孙候制鬼、医药与恢复";}
+        else if("STUDY_DOCUMENT".equals(topic)||"PROPERTY".equals(topic)||"FAMILY_ELDER".equals(topic)){primary="父母";secondary="世爻、官鬼";focus="文书承载与结果";basis="问意属于学业文书、房宅资产或父母长辈，以父母爻为用，辅看世爻与结果条件";}
+        else if("CHILD".equals(topic)||"PET_CREATIVE".equals(topic)){primary="子孙";secondary="世爻";focus="子女、成果与恢复力";basis="问意属于子女、宠物、作品或成果，以子孙爻为用，辅看世爻关系";}
+        else if("PEER_COMPETITION".equals(topic)){primary="兄弟";secondary="应爻、世爻";focus="同辈竞争与世应关系";basis="问意属于同辈、团队、合作或竞争，以兄弟爻为候选，辅看世应双方";}
+        else if("TRAVEL_LOCATION".equals(topic)){primary="应爻";secondary="世爻";focus="外部地点与自身条件";basis="问意属于外部地点或去向，以应爻为目的地与外部环境，世爻为自身";}
+        else if("OTHER_PERSON".equals(intent.focus)){primary="应爻";secondary="世爻";focus="对方与世应关系";basis="已识别到具体他人，但事项类型仍不明确；暂以应爻为对方，必须确认后用于专业解读";}
+        else {primary="世爻";secondary="应爻";focus="待用户确认";basis="问意分类置信度不足，仅给出世爻、应爻候选，不作为已确认的自动取用结果";}
+        boolean needs=intent.needsClarification||intent.confidence<0.72d;
+        return new UseGod(primary,secondary,focus,basis,matching(primary,palace,lines),intent.confidence,intent.evidenceText(),intent.source,needs,intent.clarification);
     }
 
-    private static String matching(String primary,String secondary,PalaceInfo palace,Line[] lines){StringBuilder out=new StringBuilder();if(primary.contains("世爻")||primary.contains("世应"))out.append("世").append(palace.shiLine).append("、应").append(palace.yingLine);for(Line line:lines)if(primary.contains(line.relative)||secondary.contains(line.relative)){if(out.length()>0)out.append("；");out.append(line.relative).append("在").append(positionName(line.position));}return out.toString();}
+    private static String matching(String primary,PalaceInfo palace,Line[] lines){
+        StringBuilder out=new StringBuilder();if(primary.contains("世爻"))out.append("世爻在").append(positionName(palace.shiLine));else if(primary.contains("应爻"))out.append("应爻在").append(positionName(palace.yingLine));else for(Line line:lines)if(primary.contains(line.relative)){if(out.length()>0)out.append("、");out.append(line.relative).append("在").append(positionName(line.position));}
+        if(out.length()>0)return out.toString();
+        String pureCode="";for(Map.Entry<String,Trigram> entry:TRIGRAMS.entrySet())if(entry.getValue().name.equals(palace.trigram)){pureCode=entry.getKey()+entry.getKey();break;}
+        if(!pureCode.isEmpty())for(int i=0;i<6;i++){NaJia hidden=naJia(pureCode,i);String hiddenRelative=relative(palace.element,hidden.element);if(primary.contains(hiddenRelative)){if(out.length()==0)out.append("本卦未明现；");else out.append("、");Line flying=lines[i];out.append("伏神").append(hiddenRelative).append(' ').append(hidden.stem).append(hidden.branch).append(hidden.element).append("伏于").append(positionName(i+1)).append("之下（飞神").append(flying.relative).append(' ').append(flying.stem).append(flying.branch).append(flying.element).append("）");}}
+        return out.length()==0?"本卦未明现，八纯宫亦未定位到对应伏神":out.toString();
+    }
     private static String positionName(int position){return position==1?"初爻":position==6?"上爻":new String[]{"","","二爻","三爻","四爻","五爻"}[position];}
-    private static boolean has(String text,String... words){for(String word:words)if(text.contains(word))return true;return false;}
     private static void append(StringBuilder value,String factor){value.append("、").append(factor);}
     private static int spiritStart(String stem){if("甲乙".contains(stem))return 0;if("丙丁".contains(stem))return 1;if("戊".equals(stem))return 2;if("己".equals(stem))return 3;if("庚辛".contains(stem))return 4;return 5;}
     private static String opposite(String branch){for(int i=0;i<BRANCH_ORDER.length;i++)if(BRANCH_ORDER[i].equals(branch))return BRANCH_ORDER[(i+6)%12];return "";}
