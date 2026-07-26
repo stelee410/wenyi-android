@@ -9,11 +9,25 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
+        android:resizeableActivity="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.WenYi"
         android:usesCleartextTraffic="false">
+        <meta-data
+            android:name="android.supports_size_changes"
+            android:value="true" />
+        <meta-data
+            android:name="miui.supportAppContinuity"
+            android:value="true" />
+        <property
+            android:name="miui.continuity.policy"
+            android:value="5" />
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_SMALL_COVER_SCREEN"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
+            android:resizeableActivity="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

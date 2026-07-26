@@ -18,6 +18,16 @@ adb shell am start -n cn.wenyi.iching/.MainActivity
 
 Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
+## Xiaomi MIX Flip 外屏
+
+应用已声明小米 Flip 外屏启动、尺寸变化和折叠连续性支持，并针对约 `809 x 1392 px` 的外屏应用区提供窄屏单列布局。开发调试时如设备的云控名单尚未刷新，可临时执行：
+
+```bash
+adb shell wm dump -setForceDisplayCompatMode cn.wenyi.iching allowstart
+```
+
+该调试策略在手机重启后失效；正式安装包通过 Manifest 中的 `miui.continuity.policy=5` 持久声明外屏支持。
+
 ## 实现原则
 
 - 自动模式优先从 QRandom 取得 18 个量子随机字节；失败后只使用 StrongBox KeyMint 硬件 RNG。两者都不可用时显示用户指绘熵面板，不使用 `SecureRandom` 生成卦象。
